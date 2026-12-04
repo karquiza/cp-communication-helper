@@ -31,6 +31,8 @@ p { margin: 0; }
 .names li { display: flex; align-items: center; gap: 4px; background: var(--primary-soft); border-radius: 999px; padding: 4px 4px 4px 12px; font-weight: 700; }
 .names button { border: 0; background: none; width: 30px; height: 30px; border-radius: 50%; font-size: 18px; line-height: 1; color: var(--ink-soft); }
 .names button:hover { background: var(--surface); }
+.sig { display: flex; gap: 12px; align-items: center; min-height: 32px; }
+.siglabel { font-size: 13px; font-weight: 700; color: var(--ink-soft); margin-top: 4px; }
 .msg { background: var(--sun-soft); color: var(--sun-ink); border-radius: 12px; padding: 10px 12px; font-weight: 700; font-size: 15px; }
 
 /* App */

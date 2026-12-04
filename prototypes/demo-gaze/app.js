@@ -9,7 +9,7 @@
 
     var SCENARIOS = window.TB_SCENARIOS; // defined in ../shared/scenarios.js
 
-  var st = { scn: 0, cur: null, set: 0, phase: 'idle', said: [], ctx: '', last: '', cam: false, mic: false, shake: true, fromBuild: false, note: '', noteUntil: 0, dwellMs: 1500, timer: null, run: 0 };
+  var st = { scn: 0, cur: null, set: 0, phase: 'idle', said: [], ctx: '', last: '', cam: false, mic: false, shake: true, sig: { smile: false, brows: false, mouth: false, nod: false, blink: false }, how: 'tap', fromBuild: false, note: '', noteUntil: 0, dwellMs: 1500, timer: null, run: 0 };
   var tg = Array.prototype.slice.call(document.querySelectorAll('.tgt'));
   var video = $('#video');
 
@@ -47,7 +47,8 @@
     render();
     st.timer = setTimeout(function () { st.phase = 'guessing'; armGaze(); render(); }, 1100);
   }
-  function select(i) {
+  function select(i, how) {
+    st.how = how || 'tap';
     if (st.phase === 'build') { buildSelect(i); return; }
     if (st.phase !== 'guessing') return;
     if (i === 3) {
@@ -61,6 +62,24 @@
     st.timer = setTimeout(function () {
       if (next) { st.cur = next; beginTurn(); } else { st.phase = 'done'; render(); }
     }, 2400);
+  }
+
+  // The ways this child can say yes and no, as chosen under "My signals" on the start screen.
+  function orList(a) { return a.length > 1 ? a.slice(0, -1).join(', ') + ' or ' + a[a.length - 1] : (a[0] || ''); }
+  function yesList() {
+    var a = ['hold'];
+    if (audio.an) a.push('make a sound');
+    if (st.sig.smile) a.push('smile');
+    if (st.sig.brows) a.push('raise your eyebrows');
+    if (st.sig.mouth) a.push('open your mouth');
+    if (st.sig.nod) a.push('nod twice');
+    return orList(a);
+  }
+  function noList() {
+    var a = [];
+    if (st.shake) a.push('shake your head');
+    if (st.sig.blink) a.push('close your eyes for a second');
+    return orList(a);
   }
 
   function render() {
@@ -83,18 +102,18 @@
     else if (st.phase === 'guessing') {
       m = (st.ctx ? '<p class="context">' + esc(st.ctx) + '</p>' : '') +
           '<p class="prompt">' + (st.set > 0 ? 'More ideas. ' : '') + 'Did you mean…</p>' +
-          '<p class="context">' + (st.cam && gaze.cents ? 'Look at the middle, then look at your answer and hold.' : 'Tap your answer.') + '</p>';
+          '<p class="context">' + (st.cam && gaze.cents ? 'Look at the middle, then look at your answer and ' + yesList() + '.' : 'Tap your answer.') + '</p>';
     }
     else if (st.phase === 'build') {
       var sentence = builder.text();
       m = '<p class="context">Your sentence</p><p class="prompt">' + (sentence ? esc(sentence) : 'Choose a first word') + '</p>' +
-          '<p class="context">' + (st.cam && gaze.cents ? 'Look at the middle, then look at a word and hold.' : 'Tap a word.') + '</p>';
+          '<p class="context">' + (st.cam && gaze.cents ? 'Look at the middle, then look at a word and ' + yesList() + '.' : 'Tap a word.') + '</p>';
     }
-    else if (st.phase === 'spoken') m = '<p class="spoken"><small>Speaking aloud</small>' + esc(st.last) + '</p>';
+    else if (st.phase === 'spoken') m = '<p class="spoken"><small>Speaking aloud' + (st.cam ? ' \u00b7 chosen by ' + esc(st.how) : '') + '</small>' + esc(st.last) + '</p>';
     else if (st.phase === 'nomore') m = '<p class="context">No more scripted suggestions. You can build your own sentence instead.</p><div class="btnrow"><button class="big" data-act="build">Build my own sentence</button><button class="ghost" data-act="again">Try again</button></div>';
     else if (st.phase === 'done') m = '<p class="prompt">Scenario finished</p><div class="btnrow"><button class="big" data-act="again">Play again</button><button class="ghost" data-act="menu">Change scenario</button></div>';
-    if (audio.an) m = m.replace('and hold.', 'then hold or make a sound.');
-    if (st.cam && st.shake && st.phase === 'guessing') m += '<p class="context">Shake your head for none of these.</p>';
+    var no = noList();
+    if (st.cam && gaze.cents && no && st.phase === 'guessing') m += '<p class="context">For none of these, ' + no + '.</p>';
     if (st.note && performance.now() < st.noteUntil && (st.phase === 'guessing' || st.phase === 'build' || st.phase === 'nomore')) m = '<p class="msg">' + esc(st.note) + '</p>' + m;
     $('#mid').innerHTML = m;
     $('#said').innerHTML = st.phase === 'calib' ? '' : st.said.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('');
@@ -102,13 +121,13 @@
 
   /* ---------- Gaze: features, calibration, classification, dwell ---------- */
   var NAMES = ['the middle', 'top left', 'top right', 'bottom left', 'bottom right'];
-  var gaze = { cents: null, scale: null, f: null, cur: -1, acc: 0, armed: false, armTimer: null, off: [0, 0, 0, 0], dsum: [0, 0, 0, 0], dn: 0 };
+  var gaze = { cents: null, scale: null, f: null, cur: -1, acc: 0, armed: false, armTimer: null, off: [0, 0, 0, 0], dsum: [0, 0, 0, 0], dn: 0, pick: -1, pickT: 0, yesQuiet: 0 };
   var cal = { collecting: false, samples: [] };
   var landmarker = null, lastVT = -1, lastT = 0;
 
   function armGaze() {
     applyDrift();
-    gaze.armed = false; gaze.cur = -1; gaze.acc = 0;
+    gaze.armed = false; gaze.cur = -1; gaze.acc = 0; gaze.pick = -1; gaze.yesQuiet = performance.now() + 800;
     audio.loudMs = 0; audio.quietUntil = performance.now() + 1000; // ignore the tail of the phone's own voice
     clearTimeout(gaze.armTimer);
     // Normally the child looks at the middle to begin. If that is never detected, arm anyway after a pause.
@@ -117,9 +136,15 @@
 
   // Turn one camera frame into four numbers: eye direction (left-right, up-down) and head turn (left-right, up-down).
   function feature(res) {
-    if (!res || !res.faceLandmarks || !res.faceLandmarks.length || !res.faceBlendshapes || !res.faceBlendshapes.length) return null;
+    if (!res || !res.faceLandmarks || !res.faceLandmarks.length || !res.faceBlendshapes || !res.faceBlendshapes.length) { face.now = null; return null; }
     var b = {}; res.faceBlendshapes[0].categories.forEach(function (c) { b[c.categoryName] = c.score; });
     var lm = res.faceLandmarks[0];
+    face.now = { // how strongly each expression shows on this frame, from 0 to 1
+      smile: ((b.mouthSmileLeft || 0) + (b.mouthSmileRight || 0)) / 2,
+      brows: ((b.browInnerUp || 0) + ((b.browOuterUpLeft || 0) + (b.browOuterUpRight || 0)) / 2) / 2,
+      mouth: b.jawOpen || 0,
+      blink: ((b.eyeBlinkLeft || 0) + (b.eyeBlinkRight || 0)) / 2
+    };
     var h = ((b.eyeLookOutLeft - b.eyeLookInLeft) + (b.eyeLookInRight - b.eyeLookOutRight)) / 2;
     var v = ((b.eyeLookUpLeft + b.eyeLookUpRight) - (b.eyeLookDownLeft + b.eyeLookDownRight)) / 2;
     var w = Math.abs(lm[454].x - lm[234].x) || 1, ht = Math.abs(lm[152].y - lm[10].y) || 1;
@@ -171,49 +196,94 @@
     nudge(mean, 1); armGaze();
   }
 
-  /* ---------- Head shake means "no" ----------
-     Watches the head-turn number for a quick left-right-left. Three changes of direction inside 1.5 seconds count as a shake. */
-  var shake = { dir: 0, ext: null, turns: [], quietUntil: 0 }, SHAKE_SIZE = 0.05;
-  function shakeTick(yaw, now) {
-    if (shake.ext === null) { shake.ext = yaw; return false; }
-    var d = yaw - shake.ext;
-    if (shake.dir === 0) { if (Math.abs(d) > SHAKE_SIZE) { shake.dir = d > 0 ? 1 : -1; shake.ext = yaw; } return false; }
-    if (d * shake.dir > 0) { shake.ext = yaw; return false; }            // still turning the same way: follow it
-    if (Math.abs(d) < SHAKE_SIZE) return false;                           // small wobble: ignore
-    shake.dir = -shake.dir; shake.ext = yaw; shake.turns.push(now);       // the head has turned back: one change of direction
-    shake.turns = shake.turns.filter(function (t) { return now - t < 1500; });
-    if (shake.turns.length >= 3 && now > shake.quietUntil) { shake.turns = []; shake.quietUntil = now + 1500; return true; }
+  /* ---------- Head and face signals ----------
+     "Yes" signals confirm the answer the child is looking at. "No" signals reject, take back, or undo.
+     Each one is optional, because a movement that is deliberate for one child is involuntary for another. */
+
+  // Detects a quick back-and-forth (a shake or a nod): three changes of direction inside 1.5 seconds.
+  function makeOsc(size) {
+    var s = { dir: 0, ext: null, turns: [], quietUntil: 0 };
+    return function (value, now) {
+      if (s.ext === null) { s.ext = value; return false; }
+      var d = value - s.ext;
+      if (s.dir === 0) { if (Math.abs(d) > size) { s.dir = d > 0 ? 1 : -1; s.ext = value; } return false; }
+      if (d * s.dir > 0) { s.ext = value; return false; }             // still moving the same way: follow it
+      if (Math.abs(d) < size) return false;                            // small wobble: ignore
+      s.dir = -s.dir; s.ext = value; s.turns.push(now);                // the head has come back: one change of direction
+      s.turns = s.turns.filter(function (t) { return now - t < 1500; });
+      if (s.turns.length >= 3 && now > s.quietUntil) { s.turns = []; s.quietUntil = now + 1500; return true; }
+      return false;
+    };
+  }
+  var SHAKE_SIZE = 0.05, NOD_SIZE = 0.04;   // how big a head movement counts; raise these if they trigger too easily
+  var shakeTick = makeOsc(SHAKE_SIZE), nodTick = makeOsc(NOD_SIZE);
+
+  // Facial expressions. `base` is the child's resting face, measured during setup, so only a clear change counts.
+  var face = { now: null, base: { smile: 0, brows: 0, mouth: 0 }, sum: { smile: 0, brows: 0, mouth: 0 }, n: 0, held: {}, fired: {} };
+  var FACE_YES = { smile: ['a smile', 0.35], brows: ['raised eyebrows', 0.3], mouth: ['an open mouth', 0.35] }; // [label, change needed]
+  function faceYes(dt) { // returns the label of an expression that has just been held for a quarter of a second, or ''
+    var hit = '';
+    if (!face.now) return hit;
+    Object.keys(FACE_YES).forEach(function (k) {
+      var on = st.sig[k] && face.now[k] > Math.min(0.85, face.base[k] + FACE_YES[k][1]);
+      face.held[k] = on ? (face.held[k] || 0) + dt : 0;
+      if (!on) face.fired[k] = false;
+      if (on && face.held[k] >= 250 && !face.fired[k]) { face.fired[k] = true; hit = hit || FACE_YES[k][0]; }
+    });
+    return hit;
+  }
+  function eyesShut() { return !!face.now && face.now.blink > 0.6; }
+  function longBlink(dt) { // eyes closed for about a second; ordinary blinks are far shorter
+    var shut = st.sig.blink && eyesShut();
+    face.held.blink = shut ? (face.held.blink || 0) + dt : 0;
+    if (!shut) face.fired.blink = false;
+    if (shut && face.held.blink >= 900 && !face.fired.blink) { face.fired.blink = true; return true; }
     return false;
   }
-  function onShake() {
+
+  function onNo(what) {
     var now = performance.now();
-    if (st.phase === 'guessing') { st.note = 'Head shake seen: not these.'; st.noteUntil = now + 3500; select(3); }
-    else if (st.phase === 'build' && builder.text()) { builder.undo(); st.note = 'Head shake seen: last word removed.'; st.noteUntil = now + 3500; armGaze(); render(); }
+    if (st.phase === 'guessing') { st.note = what + ' seen: not these.'; st.noteUntil = now + 3500; select(3, what.toLowerCase()); }
+    else if (st.phase === 'build' && builder.text()) { builder.undo(); st.note = what + ' seen: last word removed.'; st.noteUntil = now + 3500; armGaze(); render(); }
     else if (st.phase === 'spoken' && !st.fromBuild) { // "that is not what I meant": take the message back and ask again
       clearTimeout(st.timer); try { window.speechSynthesis.cancel(); } catch (e) {}
-      st.said.pop(); st.note = 'Head shake seen: taken back. Choose again.'; st.noteUntil = now + 3500;
+      st.said.pop(); st.note = what + ' seen: taken back. Choose again.'; st.noteUntil = now + 3500;
       st.phase = 'guessing'; armGaze(); render();
     }
   }
 
   function onFrame(f, dt, sound) {
-    if (cal.collecting) { if (f) cal.samples.push(f); return; }
+    var now = performance.now();
+    if (cal.collecting) {
+      if (f) cal.samples.push(f);
+      if (f && face.now && st.phase === 'calib') { face.sum.smile += face.now.smile; face.sum.brows += face.now.brows; face.sum.mouth += face.now.mouth; face.n++; }
+      return;
+    }
     if (st.phase === 'calib') return;
-    if (st.shake && f && shakeTick(f[2], performance.now())) { onShake(); return; }
+    // Read every signal on every frame so each detector keeps its own timing, then act on at most one.
+    var shook = !!f && shakeTick(f[2], now), nodded = !!f && nodTick(f[3], now), expr = faceYes(dt), blinked = longBlink(dt);
+    if (st.shake && shook) { onNo('Head shake'); return; }
+    if (blinked) { onNo('Long blink'); return; }
     if ((st.phase !== 'guessing' && st.phase !== 'build') || !gaze.cents) {
       if (f && gaze.cents && (st.phase === 'spoken' || st.phase === 'reading')) { for (var q = 0; q < 4; q++) gaze.dsum[q] += f[q]; gaze.dn++; }
       $('#status').textContent = f ? 'Face found' : 'No face found'; return;
     }
-    var c = f ? classify(f) : -1;
+    var c = f && !eyesShut() ? classify(f) : -1; // closed eyes are not a look at anything
     if (c === 0) { gaze.armed = true; gaze.cur = -1; gaze.acc = 0; nudge(f, 0.03); } // every look at the middle also corrects drift a little
     else if (c > 0 && gaze.armed) { if (c === gaze.cur) gaze.acc += dt; else { gaze.cur = c; gaze.acc = 0; } }
     else gaze.acc = Math.max(0, gaze.acc - dt * 1.5);
     var p = Math.min(1, gaze.acc / st.dwellMs);
-    // Two weak signals together: a short look plus a sound chooses straight away, without waiting out the hold.
-    if (sound && gaze.armed && gaze.cur > 0 && gaze.acc >= 350) p = 1;
+    // Two weak signals together: a short look plus a "yes" signal chooses straight away, without waiting out the hold.
+    // The look is remembered for a moment, because nodding or smiling can pull the eyes off the answer.
+    if (gaze.armed && gaze.cur > 0 && gaze.acc >= 350) { gaze.pick = gaze.cur; gaze.pickT = now; }
+    var yes = sound ? 'a sound' : expr ? expr : (st.sig.nod && nodded) ? 'a nod' : '';
+    if (yes && gaze.pick > 0 && now - gaze.pickT < 1500 && now > gaze.yesQuiet) {
+      var chosen = gaze.pick - 1; gaze.armed = false; gaze.cur = -1; gaze.acc = 0; gaze.pick = -1;
+      select(chosen, 'gaze and ' + yes); return;
+    }
     tg.forEach(function (el, i) { var on = gaze.armed && i === gaze.cur - 1; el.classList.toggle('look', on); el.style.setProperty('--p', on ? p : 0); });
-    $('#status').textContent = !f ? 'No face found' : c < 0 ? 'Not sure where you are looking' : !gaze.armed ? 'Look at the middle to begin' : 'Looking at ' + NAMES[c] + (audio.an && c > 0 ? '. Hold, or make a sound.' : '');
-    if (p >= 1) { var i = gaze.cur - 1; gaze.armed = false; gaze.cur = -1; gaze.acc = 0; select(i); }
+    $('#status').textContent = !f ? 'No face found' : c < 0 ? 'Not sure where you are looking' : !gaze.armed ? 'Look at the middle to begin' : 'Looking at ' + NAMES[c];
+    if (p >= 1) { var i = gaze.cur - 1; gaze.armed = false; gaze.cur = -1; gaze.acc = 0; gaze.pick = -1; select(i, 'holding gaze'); }
   }
 
   function loop(now) {
@@ -333,6 +403,7 @@
     clearTimeout(st.timer); st.phase = 'calib'; gaze.cents = null; render();
     tg.forEach(function (el) { el.classList.remove('off'); el.classList.add('cal'); el.querySelector('.t').textContent = ''; el.querySelector('.pct').textContent = ''; });
     var cents = [];
+    face.sum = { smile: 0, brows: 0, mouth: 0 }; face.n = 0; // also measure the resting face during setup
     for (var k = 0; k < 5; k++) {
       var tries = 0;
       while (true) {
@@ -359,6 +430,7 @@
       var vals = cents.map(function (c) { return c[i]; });
       return Math.max(Math.max.apply(null, vals) - Math.min.apply(null, vals), 0.03);
     });
+    if (face.n) face.base = { smile: face.sum.smile / face.n, brows: face.sum.brows / face.n, mouth: face.sum.mouth / face.n };
     gaze.cents = cents; gaze.off = [0, 0, 0, 0]; gaze.dsum = [0, 0, 0, 0]; gaze.dn = 0;
     return true;
   }
@@ -377,6 +449,7 @@
   async function begin(withCam, forceCal) {
     st.mic = withCam && $('#mic').checked; initAudio();
     st.shake = $('#shake').checked;
+    st.sig = { smile: $('#sigSmile').checked, brows: $('#sigBrows').checked, mouth: $('#sigMouth').checked, nod: $('#sigNod').checked, blink: $('#sigBlink').checked };
     introMsg(''); speak(' ', true); // unlocks speech on phones, which need a tap first
     showApp(true); st.phase = 'reading'; st.said = []; render();
     if (withCam) {
@@ -434,7 +507,7 @@
   $('#recal').addEventListener('click', function () { begin(true, true); });
   $('#startTap').addEventListener('click', function () { begin(false, false); });
   $('#menu').addEventListener('click', function () { st.run++; clearTimeout(st.timer); st.phase = 'idle'; showApp(false); renderIntro(); });
-  tg.forEach(function (el) { el.addEventListener('click', function () { select(+el.dataset.i); }); });
+  tg.forEach(function (el) { el.addEventListener('click', function () { select(+el.dataset.i, 'tap'); }); });
   $('#mid').addEventListener('click', function (e) {
     var b = e.target.closest('button[data-act]'); if (!b) return;
     if (b.dataset.act === 'again') startScenario(); else if (b.dataset.act === 'build') startBuild(); else $('#menu').click();

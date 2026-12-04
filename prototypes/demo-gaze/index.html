@@ -46,17 +46,19 @@
   </div>
 
   <div class="card">
-    <h2>Extra signals</h2>
-    <label style="display:flex;gap:12px;align-items:flex-start">
-      <input type="checkbox" id="mic" style="width:22px;height:22px;flex:0 0 auto;accent-color:var(--primary)">
-      <span>Use the microphone. Look at an answer and make any sound to choose it straight away. Holding your gaze still works.</span>
-    </label>
-    <p class="soft" style="font-size:14px">The app listens for loudness only. It does not record anything or recognise words.</p>
-    <label style="display:flex;gap:12px;align-items:flex-start">
-      <input type="checkbox" id="shake" checked style="width:22px;height:22px;flex:0 0 auto;accent-color:var(--primary)">
-      <span>Head shake means no. It rejects the suggestions, takes back a message that was just spoken, or removes the last word of a sentence.</span>
-    </label>
-    <p class="soft" style="font-size:14px">Turn this off for a child with frequent involuntary head movement.</p>
+    <h2>My signals</h2>
+    <p class="soft" style="font-size:14px">Choose the signals this child can make on purpose. Leave off any movement that happens involuntarily.</p>
+    <p class="siglabel">Yes: confirms the answer being looked at</p>
+    <label class="sig"><input type="checkbox" checked disabled style="width:22px;height:22px;flex:0 0 auto;accent-color:var(--primary)"><span>Hold gaze on the answer (always on; set the time above)</span></label>
+    <label class="sig"><input type="checkbox" id="mic" style="width:22px;height:22px;flex:0 0 auto;accent-color:var(--primary)"><span>Make any sound (uses the microphone; loudness only, nothing is recorded)</span></label>
+    <label class="sig"><input type="checkbox" id="sigSmile" style="width:22px;height:22px;flex:0 0 auto;accent-color:var(--primary)"><span>Smile</span></label>
+    <label class="sig"><input type="checkbox" id="sigBrows" style="width:22px;height:22px;flex:0 0 auto;accent-color:var(--primary)"><span>Raise eyebrows</span></label>
+    <label class="sig"><input type="checkbox" id="sigMouth" style="width:22px;height:22px;flex:0 0 auto;accent-color:var(--primary)"><span>Open mouth</span></label>
+    <label class="sig"><input type="checkbox" id="sigNod" style="width:22px;height:22px;flex:0 0 auto;accent-color:var(--primary)"><span>Nod twice</span></label>
+    <p class="siglabel">No: rejects the suggestions, takes back a spoken message, or removes the last word</p>
+    <label class="sig"><input type="checkbox" id="shake" checked style="width:22px;height:22px;flex:0 0 auto;accent-color:var(--primary)"><span>Shake head</span></label>
+    <label class="sig"><input type="checkbox" id="sigBlink" style="width:22px;height:22px;flex:0 0 auto;accent-color:var(--primary)"><span>Close eyes for about a second</span></label>
+    <p class="soft" style="font-size:14px">The app measures the child's resting face during setup, so a mouth that rests open or a constant smile does not count as a signal.</p>
   </div>
 
   <button class="big" id="startCam">Start with camera</button>
