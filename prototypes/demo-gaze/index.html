@@ -27,6 +27,14 @@
   </div>
 
   <div class="card">
+    <h2>How to point at an answer</h2>
+    <label class="sig"><input type="radio" name="point" value="both" checked style="width:22px;height:22px;flex:0 0 auto;accent-color:var(--primary)"><span>Eyes and head together (the app leans on whichever is steadier)</span></label>
+    <label class="sig"><input type="radio" name="point" value="head" style="width:22px;height:22px;flex:0 0 auto;accent-color:var(--primary)"><span>Head only: turn the nose or chin toward the answer</span></label>
+    <label class="sig"><input type="radio" name="point" value="eyes" style="width:22px;height:22px;flex:0 0 auto;accent-color:var(--primary)"><span>Eyes only: keep the head still</span></label>
+    <p class="soft" style="font-size:14px">Choose head only if the eyes are hard to track. Make the head turns clear and do them the same way during setup.</p>
+  </div>
+
+  <div class="card">
     <h2>Hold time to choose</h2>
     <div class="rangeRow">
       <input type="range" id="dwell" min="0.8" max="3" step="0.1" value="1.5" aria-label="Hold time in seconds">
@@ -73,6 +81,7 @@
       <li>Sit 30 to 50 cm away with light on your face, not behind you.</li>
       <li>A tablet, a laptop or a phone held sideways works better than an upright phone, because the answers sit further apart.</li>
       <li>Looking with your eyes or turning your head both work, as long as you do the same thing during setup.</li>
+      <li>If answers stop responding after you move, look at the middle for about three seconds. The small bar under the status fills, then the app re-centres itself.</li>
     </ul>
     <p class="soft" style="font-size:14px">Video is processed on this device and is not uploaded or saved. The face-tracking model is downloaded from Google when you start.</p>
   </div>
@@ -91,7 +100,7 @@
     <div class="center">
       <div class="camrow" id="camrow" hidden>
         <video id="video" playsinline muted autoplay title="Tap to enlarge"></video>
-        <div><p id="status" aria-live="polite">Starting camera</p><p id="caminfo" style="font-size:12px;color:var(--ink-soft);text-align:left"></p>
+        <div><p id="status" aria-live="polite">Starting camera</p><div id="cring" title="Fills while you look at the middle; when full, the app re-centres"></div><p id="caminfo" style="font-size:12px;color:var(--ink-soft);text-align:left"></p>
           <div id="meterRow" hidden style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-soft)">Sound<span style="display:inline-block;width:80px;height:8px;border-radius:4px;background:var(--surface-2);overflow:hidden"><i id="meter" style="display:block;height:100%;width:0;background:var(--primary)"></i></span></div></div>
         <div style="display:flex;flex-direction:column;gap:6px"><button class="ghost" id="recentre" style="padding:6px 12px;font-size:13px">Re-centre</button>
         <button class="ghost" id="swap" hidden style="padding:6px 12px;font-size:13px">Switch camera</button></div>

@@ -58,6 +58,8 @@ p { margin: 0; }
 .center { grid-column: 1 / -1; min-height: 0; overflow-y: auto; background: var(--surface); border-radius: 22px; padding: 12px 14px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
 .camrow { display: flex; align-items: center; gap: 12px; }
 video { width: 96px; height: 72px; object-fit: cover; border-radius: 14px; transform: scaleX(-1); background: #17383b; }
+#cring { width: 90px; height: 6px; border-radius: 3px; background: var(--surface-2); margin: 4px 0; position: relative; overflow: hidden; }
+#cring::after { content: ""; position: absolute; inset: 0; background: var(--sun); transform: scaleX(var(--p, 0)); transform-origin: left; }
 #status { font-size: 13px; font-weight: 700; color: var(--ink-soft); text-align: left; }
 .context { font-size: 14px; color: var(--ink-soft); }
 .prompt { font-family: var(--font-display); font-size: 20px; }

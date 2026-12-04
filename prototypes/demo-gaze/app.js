@@ -9,7 +9,7 @@
 
     var SCENARIOS = window.TB_SCENARIOS; // defined in ../shared/scenarios.js
 
-  var st = { scn: 0, cur: null, set: 0, phase: 'idle', said: [], ctx: '', last: '', cam: false, mic: false, sndMatch: false, shake: true, sig: { smile: false, brows: false, mouth: false, nod: false, blink: false }, how: 'tap', fromBuild: false, note: '', noteUntil: 0, dwellMs: 1500, timer: null, run: 0 };
+  var st = { scn: 0, cur: null, set: 0, phase: 'idle', said: [], ctx: '', last: '', cam: false, mic: false, sndMatch: false, point: 'both', shake: true, sig: { smile: false, brows: false, mouth: false, nod: false, blink: false }, how: 'tap', fromBuild: false, note: '', noteUntil: 0, dwellMs: 1500, timer: null, run: 0 };
   var tg = Array.prototype.slice.call(document.querySelectorAll('.tgt'));
   var video = $('#video');
 
@@ -117,6 +117,7 @@
     else if (st.phase === 'spoken') m = '<p class="spoken"><small>Speaking aloud' + (st.cam ? ' \u00b7 chosen by ' + esc(st.how) : '') + '</small>' + esc(st.last) + '</p>';
     else if (st.phase === 'nomore') m = '<p class="context">No more scripted suggestions. You can build your own sentence instead.</p><div class="btnrow"><button class="big" data-act="build">Build my own sentence</button><button class="ghost" data-act="again">Try again</button></div>';
     else if (st.phase === 'done') m = '<p class="prompt">Scenario finished</p><div class="btnrow"><button class="big" data-act="again">Play again</button><button class="ghost" data-act="menu">Change scenario</button></div>';
+    if (st.point === 'head') m = m.replace('Look at the middle, then look at', 'Face the middle, then point your nose at');
     var no = noList();
     if (st.cam && gaze.cents && no && st.phase === 'guessing') m += '<p class="context">For none of these, ' + no + '.</p>';
     if (st.note && performance.now() < st.noteUntil && (st.phase === 'guessing' || st.phase === 'build' || st.phase === 'nomore')) m = '<p class="msg">' + esc(st.note) + '</p>' + m;
@@ -126,7 +127,7 @@
 
   /* ---------- Gaze: features, calibration, classification, dwell ---------- */
   var NAMES = ['the middle', 'top left', 'top right', 'bottom left', 'bottom right'];
-  var gaze = { cents: null, scale: null, f: null, cur: -1, acc: 0, armed: false, armTimer: null, off: [0, 0, 0, 0], dsum: [0, 0, 0, 0], dn: 0, pick: -1, pickT: 0, yesQuiet: 0 };
+  var gaze = { cents: null, scale: null, f: null, cur: -1, acc: 0, armed: false, armTimer: null, off: [0, 0, 0, 0], dsum: [0, 0, 0, 0], dn: 0, pick: -1, pickT: 0, yesQuiet: 0, w: [1, 1, 1, 1], midMs: 0, midSum: [0, 0, 0, 0], midN: 0, recentredAt: -1e9 };
   var cal = { collecting: false, samples: [] };
   var landmarker = null, lastVT = -1, lastT = 0;
 
@@ -166,9 +167,12 @@
   // `gaze.off` is how far the person has drifted from where they sat during setup (see "Drift" below).
   function dists(f) {
     return gaze.cents.map(function (c) {
-      var s = 0; for (var i = 0; i < 4; i++) { var x = (f[i] - gaze.off[i] - c[i]) / gaze.scale[i]; s += x * x; } return s;
+      var s = 0; for (var i = 0; i < 4; i++) { var x = gaze.w[i] * (f[i] - gaze.off[i] - c[i]) / gaze.scale[i]; s += x * x; } return s;
     });
   }
+  // Which readings count: eyes (the first two numbers), head direction (the last two), or both.
+  var POINT = { both: [1, 1, 1, 1], head: [0, 0, 1, 1], eyes: [1, 1, 0, 0] };
+  function nearest(f) { var d = dists(f), best = 0; for (var k = 1; k < d.length; k++) if (d[k] < d[best]) best = k; return best; }
   function classify(f) {
     var d = dists(f);
     var best = 0, second = -1;
@@ -277,6 +281,17 @@
       $('#status').textContent = f ? 'Face found' : 'No face found'; return;
     }
     var c = f && !eyesShut() ? classify(f) : -1; // closed eyes are not a look at anything
+    // Re-centre without help: keep looking at the middle for about two and a half seconds.
+    // It also counts when the app is unsure but the middle is still the closest match, which is what drift looks like.
+    var onMiddle = !!f && !eyesShut() && (c === 0 || (c === -1 && nearest(f) === 0));
+    if (onMiddle) {
+      gaze.midMs += dt; gaze.midN++; for (var m = 0; m < 4; m++) gaze.midSum[m] += f[m];
+      if (gaze.midMs >= 2500) {
+        nudge(gaze.midSum.map(function (x) { return x / gaze.midN; }), 1);
+        gaze.recentredAt = now; gaze.midMs = 0; gaze.midN = 0; gaze.midSum = [0, 0, 0, 0]; gaze.armed = true;
+      }
+    } else { gaze.midMs = 0; gaze.midN = 0; gaze.midSum = [0, 0, 0, 0]; }
+    $('#cring').style.setProperty('--p', Math.min(1, gaze.midMs / 2500));
     // Making a sound or an expression moves the face, which can look like a glance at another answer.
     // While a yes signal is starting, keep the answer that was being looked at just before it began.
     var starting = audio.loudMs > 0 || Object.keys(FACE_YES).some(function (k) { return face.held[k] > 0; }) ||
@@ -302,7 +317,9 @@
       select(chosen, 'gaze and ' + yes); return;
     }
     tg.forEach(function (el, i) { var on = gaze.armed && i === gaze.cur - 1; el.classList.toggle('look', on); el.style.setProperty('--p', on ? p : 0); });
-    $('#status').textContent = !f ? 'No face found' : c < 0 ? 'Not sure where you are looking' : !gaze.armed ? 'Look at the middle to begin' : frozen ? 'Signal heard or seen. Keeping ' + NAMES[gaze.cur] : 'Looking at ' + NAMES[c];
+    $('#status').textContent = !f ? 'No face found' : now - gaze.recentredAt < 1500 ? 'Re-centred' : frozen ? 'Signal heard or seen. Keeping ' + NAMES[gaze.cur]
+      : onMiddle && gaze.midMs > 600 ? 'On the middle. Keep looking to re-centre.' : c < 0 ? 'Not sure where you are ' + (st.point === 'head' ? 'pointing' : 'looking')
+      : !gaze.armed ? 'Look at the middle to begin' : (st.point === 'head' ? 'Pointing at ' : 'Looking at ') + NAMES[c];
     if (p >= 1) { var i = gaze.cur - 1; gaze.armed = false; gaze.cur = -1; gaze.acc = 0; gaze.pick = -1; select(i, 'holding gaze'); }
   }
 
@@ -504,14 +521,14 @@
     var run = ++st.run;
     clearTimeout(st.timer); st.phase = 'calib'; gaze.cents = null; render();
     tg.forEach(function (el) { el.classList.remove('off'); el.classList.add('cal'); el.querySelector('.t').textContent = ''; el.querySelector('.pct').textContent = ''; });
-    var cents = [];
+    var cents = [], spread = [0, 0, 0, 0], spreadN = 0;
     face.sum = { smile: 0, brows: 0, mouth: 0 }; face.n = 0; // also measure the resting face during setup
     for (var k = 0; k < 5; k++) {
       var tries = 0;
       while (true) {
         if (run !== st.run) return null;
         tg.forEach(function (el, i) { el.classList.toggle('on', i === k - 1); });
-        $('#mid').innerHTML = '<p class="prompt">Setup ' + (k + 1) + ' of 5</p><p class="context">Look at the yellow dot and keep looking.</p>' + (k === 0 ? '<div class="cdot"></div>' : '');
+        $('#mid').innerHTML = '<p class="prompt">Setup ' + (k + 1) + ' of 5</p><p class="context">' + (st.point === 'head' ? 'Turn your head so your nose points at the yellow dot, and hold it there.' : 'Look at the yellow dot and keep looking.') + '</p>' + (k === 0 ? '<div class="cdot"></div>' : '');
         $('#status').textContent = 'Look at ' + NAMES[k];
         await sleep(1300);
         cal.samples = []; cal.collecting = true; await sleep(1500); cal.collecting = false;
@@ -519,6 +536,7 @@
         if (cal.samples.length >= 8) {
           var mean = [0, 0, 0, 0];
           cal.samples.forEach(function (s) { for (var i = 0; i < 4; i++) mean[i] += s[i] / cal.samples.length; });
+          cal.samples.forEach(function (s) { for (var i = 0; i < 4; i++) spread[i] += (s[i] - mean[i]) * (s[i] - mean[i]); }); spreadN += cal.samples.length;
           cents[k] = mean; break;
         }
         if (++tries >= 3) return false;
@@ -528,10 +546,13 @@
     }
     tg.forEach(function (el) { el.classList.remove('cal', 'on'); });
     // Scale each of the four numbers by how much it varied between targets, so no one number dominates.
+    // A reading that jittered a lot while the person held still is scaled down further, so a shaky reading
+    // (often the eyes) counts for less and a steady one (often the head) counts for more.
     gaze.scale = [0, 1, 2, 3].map(function (i) {
-      var vals = cents.map(function (c) { return c[i]; });
-      return Math.max(Math.max.apply(null, vals) - Math.min.apply(null, vals), 0.03);
+      var vals = cents.map(function (c) { return c[i]; }), jitter = Math.sqrt(spread[i] / (spreadN || 1));
+      return Math.max(Math.max.apply(null, vals) - Math.min.apply(null, vals), 5 * jitter, 0.03);
     });
+    gaze.w = POINT[st.point] || POINT.both;
     if (face.n) face.base = { smile: face.sum.smile / face.n, brows: face.sum.brows / face.n, mouth: face.sum.mouth / face.n };
     gaze.cents = cents; gaze.off = [0, 0, 0, 0]; gaze.dsum = [0, 0, 0, 0]; gaze.dn = 0;
     return true;
@@ -551,6 +572,8 @@
   async function begin(withCam, forceCal) {
     st.mic = withCam && $('#mic').checked; st.sndMatch = st.mic && $('#sndMatch').checked; initAudio();
     st.shake = $('#shake').checked;
+    var pm = document.querySelector('input[name="point"]:checked'), newPoint = pm ? pm.value : 'both';
+    if (newPoint !== st.point) { st.point = newPoint; forceCal = true; } // a different way of pointing needs a new setup
     st.sig = { smile: $('#sigSmile').checked, brows: $('#sigBrows').checked, mouth: $('#sigMouth').checked, nod: $('#sigNod').checked, blink: $('#sigBlink').checked };
     introMsg(''); speak(' ', true); // unlocks speech on phones, which need a tap first
     showApp(true); st.phase = 'reading'; st.said = []; render();
