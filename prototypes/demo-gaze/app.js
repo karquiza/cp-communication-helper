@@ -147,9 +147,12 @@
     };
     var h = ((b.eyeLookOutLeft - b.eyeLookInLeft) + (b.eyeLookInRight - b.eyeLookOutRight)) / 2;
     var v = ((b.eyeLookUpLeft + b.eyeLookUpRight) - (b.eyeLookDownLeft + b.eyeLookDownRight)) / 2;
-    var w = Math.abs(lm[454].x - lm[234].x) || 1, ht = Math.abs(lm[152].y - lm[10].y) || 1;
+    var w = Math.abs(lm[454].x - lm[234].x) || 1;
     var yaw = (lm[1].x - (lm[234].x + lm[454].x) / 2) / w;
-    var pitch = (lm[1].y - (lm[10].y + lm[152].y) / 2) / ht;
+    // Head up-down: where the nose tip sits below the line between the outer eye corners.
+    // It deliberately avoids the chin, which drops whenever the mouth opens to make a sound.
+    var eyeGap = Math.hypot(lm[263].x - lm[33].x, lm[263].y - lm[33].y) || 1;
+    var pitch = (lm[1].y - (lm[33].y + lm[263].y) / 2) / eyeGap;
     var f = [h, v, yaw, pitch];
     return f.every(isFinite) ? f : null;
   }
@@ -215,7 +218,7 @@
       return false;
     };
   }
-  var SHAKE_SIZE = 0.05, NOD_SIZE = 0.04;   // how big a head movement counts; raise these if they trigger too easily
+  var SHAKE_SIZE = 0.05, NOD_SIZE = 0.07;   // how big a head movement counts; raise these if they trigger too easily
   var shakeTick = makeOsc(SHAKE_SIZE), nodTick = makeOsc(NOD_SIZE);
 
   // Facial expressions. `base` is the child's resting face, measured during setup, so only a clear change counts.
@@ -269,20 +272,27 @@
       $('#status').textContent = f ? 'Face found' : 'No face found'; return;
     }
     var c = f && !eyesShut() ? classify(f) : -1; // closed eyes are not a look at anything
-    if (c === 0) { gaze.armed = true; gaze.cur = -1; gaze.acc = 0; nudge(f, 0.03); } // every look at the middle also corrects drift a little
+    // Making a sound or an expression moves the face, which can look like a glance at another answer.
+    // While a yes signal is starting, keep the answer that was being looked at just before it began.
+    var starting = audio.loudMs > 0 || Object.keys(FACE_YES).some(function (k) { return face.held[k] > 0; }) ||
+                   (!!audio.an && !!face.now && face.now.mouth > face.base.mouth + 0.15);
+    gaze.busyMs = starting ? (gaze.busyMs || 0) + dt : 0;
+    var frozen = starting && gaze.busyMs < 1500 && gaze.cur > 0; // never freeze for long, or with nothing chosen
+    if (frozen) { /* leave gaze.cur and gaze.acc as they were */ }
+    else if (c === 0) { gaze.armed = true; gaze.cur = -1; gaze.acc = 0; nudge(f, 0.03); } // every look at the middle also corrects drift a little
     else if (c > 0 && gaze.armed) { if (c === gaze.cur) gaze.acc += dt; else { gaze.cur = c; gaze.acc = 0; } }
     else gaze.acc = Math.max(0, gaze.acc - dt * 1.5);
     var p = Math.min(1, gaze.acc / st.dwellMs);
     // Two weak signals together: a short look plus a "yes" signal chooses straight away, without waiting out the hold.
     // The look is remembered for a moment, because nodding or smiling can pull the eyes off the answer.
-    if (gaze.armed && gaze.cur > 0 && gaze.acc >= 350) { gaze.pick = gaze.cur; gaze.pickT = now; }
+    if (gaze.armed && gaze.cur > 0 && gaze.acc >= 250) { gaze.pick = gaze.cur; gaze.pickT = now; }
     var yes = sound ? 'a sound' : expr ? expr : (st.sig.nod && nodded) ? 'a nod' : '';
     if (yes && gaze.pick > 0 && now - gaze.pickT < 1500 && now > gaze.yesQuiet) {
       var chosen = gaze.pick - 1; gaze.armed = false; gaze.cur = -1; gaze.acc = 0; gaze.pick = -1;
       select(chosen, 'gaze and ' + yes); return;
     }
     tg.forEach(function (el, i) { var on = gaze.armed && i === gaze.cur - 1; el.classList.toggle('look', on); el.style.setProperty('--p', on ? p : 0); });
-    $('#status').textContent = !f ? 'No face found' : c < 0 ? 'Not sure where you are looking' : !gaze.armed ? 'Look at the middle to begin' : 'Looking at ' + NAMES[c];
+    $('#status').textContent = !f ? 'No face found' : c < 0 ? 'Not sure where you are looking' : !gaze.armed ? 'Look at the middle to begin' : frozen ? 'Signal heard or seen. Keeping ' + NAMES[gaze.cur] : 'Looking at ' + NAMES[c];
     if (p >= 1) { var i = gaze.cur - 1; gaze.armed = false; gaze.cur = -1; gaze.acc = 0; gaze.pick = -1; select(i, 'holding gaze'); }
   }
 
@@ -320,16 +330,16 @@
       $('#meterRow').hidden = false;
     } catch (e) { audio.an = null; }
   }
-  // Returns true while a deliberate sound is happening (clearly louder than the room for at least 150 ms).
+  // Returns true while a deliberate sound is happening (clearly louder than the room for at least 100 ms).
   function soundTick(dt, now) {
     if (!audio.an) return false;
     audio.an.getByteTimeDomainData(audio.buf);
     var s = 0; for (var i = 0; i < audio.buf.length; i++) { var x = (audio.buf[i] - 128) / 128; s += x * x; }
-    var rms = Math.sqrt(s / audio.buf.length), thr = Math.max(0.04, audio.floor * 4), loud = rms > thr;
+    var rms = Math.sqrt(s / audio.buf.length), thr = Math.max(0.025, audio.floor * 3), loud = rms > thr;
     if (!loud) audio.floor += 0.02 * (rms - audio.floor); // follow the background noise slowly
     audio.loudMs = loud ? audio.loudMs + dt : 0;
     var m = $('#meter'); m.style.width = Math.min(100, rms / thr * 50) + '%'; m.style.background = loud ? 'var(--sun)' : 'var(--primary)';
-    return audio.loudMs >= 150 && now > audio.quietUntil;
+    return audio.loudMs >= 100 && now > audio.quietUntil;
   }
 
   /* ---------- Choosing the camera ---------- */
@@ -338,7 +348,8 @@
     var v = Object.assign({}, SIZE, video);
     if (!st.mic) return navigator.mediaDevices.getUserMedia({ video: v, audio: false });
     // Camera and microphone are requested together: asking twice can make iPhones and iPads pause the first stream.
-    try { return await navigator.mediaDevices.getUserMedia({ video: v, audio: true }); }
+    // Noise suppression is off because it can filter out the non-speech sounds this app listens for.
+    try { return await navigator.mediaDevices.getUserMedia({ video: v, audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: true } }); }
     catch (e) {
       if (!e || ['NotAllowedError', 'NotFoundError', 'NotReadableError'].indexOf(e.name) < 0) throw e;
       var s = await navigator.mediaDevices.getUserMedia({ video: v, audio: false }); // microphone refused: carry on with gaze only
