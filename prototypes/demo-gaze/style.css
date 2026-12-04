@@ -33,6 +33,10 @@ p { margin: 0; }
 .names button:hover { background: var(--surface); }
 .sig { display: flex; gap: 12px; align-items: center; min-height: 32px; }
 .siglabel { font-size: 13px; font-weight: 700; color: var(--ink-soft); margin-top: 4px; }
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; font-size: 13px; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { color: var(--ink-soft); font-size: 12px; }
 .msg { background: var(--sun-soft); color: var(--sun-ink); border-radius: 12px; padding: 10px 12px; font-weight: 700; font-size: 15px; }
 
 /* App */

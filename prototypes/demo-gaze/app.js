@@ -28,6 +28,7 @@
   function turn() { return st.cur || (SCENARIOS[st.scn] || SCENARIOS[0]).first; }
   function startScenario() {
     clearTimeout(st.timer); st.said = [];
+    if (st.scn === -2) { startTest(); return; }       // "Test mode" was chosen on the start screen
     if (st.scn < 0) { startBuild(); return; }   // "Build my own sentence" was chosen on the start screen
     st.cur = SCENARIOS[st.scn].first; beginTurn();
   }
@@ -49,6 +50,7 @@
   }
   function select(i, how) {
     st.how = how || 'tap';
+    if (st.phase === 'test') { testSelect(i, st.how); return; }
     if (st.phase === 'build') { buildSelect(i); return; }
     if (st.phase !== 'guessing') return;
     if (i === 3) {
@@ -82,9 +84,76 @@
     return orList(a);
   }
 
+  /* ---------- Test mode ----------
+     The app names an answer; the tester chooses it by any signal. Each attempt is saved as one row:
+     what was asked, what was chosen, whether it was right, which signal chose it and how long it took.
+     Rows are kept in this browser only (and in memory if storage is blocked). No video or audio is saved. */
+  var TEST_WORDS = ['Sun', 'Ball', 'Moon', 'Fish'], test = null;
+  var TestLog = (function () {
+    var KEY = 'tb-test-log', mem = [];
+    return {
+      get: function () { try { var v = JSON.parse(localStorage.getItem(KEY) || 'null'); if (Array.isArray(v)) mem = v; } catch (e) { /* use memory */ } return mem.slice(); },
+      set: function (rows) { mem = rows.slice(-2000); try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch (e) { /* memory only */ } }
+    };
+  })();
+  function startTest() {
+    clearTimeout(st.timer);
+    var n = +$('#testN').value || 10, order = [];
+    while (order.length < n) order = order.concat([0, 1, 2, 3].sort(function () { return Math.random() - 0.5; })); // each corner asked about equally often
+    var d = new Date(), two = function (x) { return (x < 10 ? '0' : '') + x; };
+    test = { run: d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds()),
+             cond: $('#testCond').value.trim() || 'no label', n: n, i: 0, order: order.slice(0, n), rows: [], last: null, falseNo: 0, t0: 0 };
+    st.said = []; nextTrial();
+  }
+  function nextTrial() {
+    clearTimeout(st.timer);
+    if (test.i >= test.n) { TestLog.set(TestLog.get().concat(test.rows)); st.phase = 'testdone'; render(); return; }
+    st.phase = 'test'; test.t0 = performance.now(); test.falseNo = 0; armGaze(); render();
+    st.timer = setTimeout(function () { testSelect(-1, 'no choice'); }, 15000);
+  }
+  function testSelect(i, how) {
+    if (st.phase !== 'test') return;
+    clearTimeout(st.timer);
+    var target = test.order[test.i];
+    test.last = { run: test.run, condition: test.cond, pointing: st.cam && gaze.cents ? st.point : 'tap only', hold_seconds: st.dwellMs / 1000, trial: test.i + 1,
+                  target: TEST_WORDS[target], chosen: i < 0 ? '' : TEST_WORDS[i], correct: i === target ? 1 : 0, chosen_by: how,
+                  seconds: +((performance.now() - test.t0) / 1000).toFixed(2), false_no_signals: test.falseNo };
+    test.rows.push(test.last); test.i++; st.phase = 'testfb'; render();
+    st.timer = setTimeout(nextTrial, 1100);
+  }
+  function summarise(rows) {
+    var ok = rows.filter(function (r) { return r.correct; }), none = rows.filter(function (r) { return !r.chosen; }).length;
+    var times = ok.map(function (r) { return r.seconds; }).sort(function (a, b) { return a - b; }), by = {}, falseNo = 0;
+    rows.forEach(function (r) { if (r.chosen) by[r.chosen_by] = (by[r.chosen_by] || 0) + 1; falseNo += r.false_no_signals || 0; });
+    return { n: rows.length, ok: ok.length, wrong: rows.length - ok.length - none, none: none, med: times.length ? times[Math.floor(times.length / 2)] : null, by: by, falseNo: falseNo };
+  }
+  var CSV_COLS = ['run', 'condition', 'pointing', 'hold_seconds', 'trial', 'target', 'chosen', 'correct', 'chosen_by', 'seconds', 'false_no_signals'];
+  function toCsv(rows) {
+    var q = function (v) { v = String(v === undefined ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    return [CSV_COLS.join(',')].concat(rows.map(function (r) { return CSV_COLS.map(function (c) { return q(r[c]); }).join(','); })).join('\n');
+  }
+  // Results screen on the start page: one line per test run, so runs can be compared side by side.
+  function renderResults() {
+    var rows = TestLog.get(), runs = {}, order = [];
+    rows.forEach(function (r) { if (!runs[r.run]) { runs[r.run] = []; order.push(r.run); } runs[r.run].push(r); });
+    $('#testCount').textContent = rows.length ? order.length + ' run' + (order.length > 1 ? 's' : '') + ', ' + rows.length + ' attempts saved' : 'No results yet';
+    var html = '';
+    if (order.length) {
+      html = '<div class="tablewrap"><table><thead><tr><th>Run</th><th>Condition</th><th>Pointing</th><th>Correct</th><th>Wrong</th><th>No choice</th><th>False no</th><th>Typical time</th><th>Chosen by</th></tr></thead><tbody>' +
+        order.slice().reverse().map(function (k) {
+          var rr = runs[k], s = summarise(rr), by = Object.keys(s.by).map(function (h) { return s.by[h] + ' ' + h; }).join('; ');
+          return '<tr><td>' + esc(k.slice(5, 16)) + '</td><td>' + esc(rr[0].condition) + '</td><td>' + esc(rr[0].pointing) + '</td><td><b>' + s.ok + '/' + s.n + '</b> (' + Math.round(100 * s.ok / s.n) + '%)</td><td>' +
+                 s.wrong + '</td><td>' + s.none + '</td><td>' + s.falseNo + '</td><td>' + (s.med === null ? '' : s.med + ' s') + '</td><td>' + esc(by) + '</td></tr>';
+        }).join('') + '</tbody></table></div>' +
+        '<div class="btnrow" style="justify-content:flex-start"><button class="ghost" id="csvCopy">Copy as CSV</button><button class="ghost" id="csvSave">Download CSV</button><button class="ghost" id="logClear" style="color:var(--bad)">Clear results</button></div><p class="soft" id="logMsg" style="font-size:14px" aria-live="polite"></p>';
+    }
+    $('#results').innerHTML = html;
+  }
+
   function render() {
     var t = turn(), labels = null; // four corner labels: [text, small text], or null for an empty corner
     if (st.phase === 'guessing') labels = t.sets[st.set].map(function (o) { return [o[0], o[1] + '% sure']; }).concat([['None of these', '']]);
+    else if (st.phase === 'test') labels = TEST_WORDS.map(function (w) { return [w, '']; });
     else if (st.phase === 'build') {
       var o3 = builder.options();
       labels = [0, 1, 2].map(function (i) { return o3[i] ? [o3[i].label, o3[i].act ? '' : 'word'] : null; }).concat([['More words', '']]);
@@ -114,13 +183,27 @@
       m = '<p class="context">Your sentence</p><p class="prompt">' + (sentence ? esc(sentence) : 'Choose a first word') + '</p>' +
           '<p class="context">' + (st.cam && gaze.cents ? 'Look at the middle, then look at a word and ' + yesList() + '.' : 'Tap a word.') + '</p>';
     }
+    else if (st.phase === 'test') {
+      m = '<p class="context">Test ' + (test.i + 1) + ' of ' + test.n + ' \u00b7 ' + esc(test.cond) + '</p><p class="prompt">Choose: <b>' + TEST_WORDS[test.order[test.i]] + '</b></p>' +
+          '<p class="context">' + (st.cam && gaze.cents ? 'Look at the middle, then look at your answer and ' + yesList() + '.' : 'Tap it.') + '</p>';
+    }
+    else if (st.phase === 'testfb') {
+      var r = test.last;
+      m = '<p class="context">Test ' + r.trial + ' of ' + test.n + '</p><p class="prompt">' + (r.correct ? 'Correct' : r.chosen ? 'Chose ' + r.chosen + ', not ' + r.target : 'No choice in 15 seconds') + '</p>';
+    }
+    else if (st.phase === 'testdone') {
+      var s = summarise(test.rows);
+      m = '<p class="prompt">' + s.ok + ' of ' + s.n + ' correct</p><p class="context">' + esc(test.cond) + ' \u00b7 wrong ' + s.wrong + ' \u00b7 no choice ' + s.none +
+          (s.med !== null ? ' \u00b7 typical time ' + s.med + ' s' : '') + (s.falseNo ? ' \u00b7 false \u201cno\u201d signals ' + s.falseNo : '') + '</p>' +
+          '<p class="context">Saved on this device.</p><div class="btnrow"><button class="big" data-act="again">Run again</button><button class="ghost" data-act="results">See all results</button></div>';
+    }
     else if (st.phase === 'spoken') m = '<p class="spoken"><small>Speaking aloud' + (st.cam ? ' \u00b7 chosen by ' + esc(st.how) : '') + '</small>' + esc(st.last) + '</p>';
     else if (st.phase === 'nomore') m = '<p class="context">No more scripted suggestions. You can build your own sentence instead.</p><div class="btnrow"><button class="big" data-act="build">Build my own sentence</button><button class="ghost" data-act="again">Try again</button></div>';
     else if (st.phase === 'done') m = '<p class="prompt">Scenario finished</p><div class="btnrow"><button class="big" data-act="again">Play again</button><button class="ghost" data-act="menu">Change scenario</button></div>';
     if (st.point === 'head') m = m.replace('Look at the middle, then look at', 'Face the middle, then point your nose at');
     var no = noList();
     if (st.cam && gaze.cents && no && st.phase === 'guessing') m += '<p class="context">For none of these, ' + no + '.</p>';
-    if (st.note && performance.now() < st.noteUntil && (st.phase === 'guessing' || st.phase === 'build' || st.phase === 'nomore')) m = '<p class="msg">' + esc(st.note) + '</p>' + m;
+    if (st.note && performance.now() < st.noteUntil && (st.phase === 'guessing' || st.phase === 'build' || st.phase === 'nomore' || st.phase === 'test')) m = '<p class="msg">' + esc(st.note) + '</p>' + m;
     $('#mid').innerHTML = m;
     $('#said').innerHTML = st.phase === 'calib' ? '' : st.said.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('');
   }
@@ -255,6 +338,9 @@
 
   function onNo(what) {
     var now = performance.now();
+    if (st.phase === 'test') { // nobody asked for a "no" during a test, so count it as a false trigger
+      test.falseNo++; st.note = what + ' seen. It was not asked for, so it is logged as a false trigger.'; st.noteUntil = now + 2500; render(); return;
+    }
     if (st.phase === 'guessing') { st.note = what + ' seen: not these.'; st.noteUntil = now + 3500; select(3, what.toLowerCase()); }
     else if (st.phase === 'build' && builder.text()) { builder.undo(); st.note = what + ' seen: last word removed.'; st.noteUntil = now + 3500; armGaze(); render(); }
     else if (st.phase === 'spoken' && !st.fromBuild) { // "that is not what I meant": take the message back and ask again
@@ -276,7 +362,7 @@
     var shook = !!f && shakeTick(f[2], now), nodded = !!f && nodTick(f[3], now), expr = faceYes(dt), blinked = longBlink(dt);
     if (st.shake && shook) { onNo('Head shake'); return; }
     if (blinked) { onNo('Long blink'); return; }
-    if ((st.phase !== 'guessing' && st.phase !== 'build') || !gaze.cents) {
+    if ((st.phase !== 'guessing' && st.phase !== 'build' && st.phase !== 'test') || !gaze.cents) {
       if (f && gaze.cents && (st.phase === 'spoken' || st.phase === 'reading')) { for (var q = 0; q < 4; q++) gaze.dsum[q] += f[q]; gaze.dn++; }
       $('#status').textContent = f ? 'Face found' : 'No face found'; return;
     }
@@ -311,6 +397,7 @@
       $('#caminfo').textContent = 'Last sound: ' + (kind || 'unclear');
       if (soundMatch(kind, now)) return;
     }
+    if (sound && !(gaze.pick > 0 && now - gaze.pickT < 1500)) $('#caminfo').textContent = 'Sound heard, but no answer was being held by gaze';
     var yes = sound ? 'a sound' : expr ? expr : (st.sig.nod && nodded) ? 'a nod' : '';
     if (yes && gaze.pick > 0 && now - gaze.pickT < 1500 && now > gaze.yesQuiet) {
       var chosen = gaze.pick - 1; gaze.armed = false; gaze.cur = -1; gaze.acc = 0; gaze.pick = -1;
@@ -342,8 +429,9 @@
      Listens for loudness only. Any deliberate sound counts; no words are recognised and nothing is recorded. */
   var audio = { ctx: null, src: null, an: null, buf: null, floor: 0.01, loudMs: 0, quietUntil: 0 };
   function initAudio() { // must run inside a tap, or phones keep the audio engine asleep
+    if (st.mic && audio.ctx && audio.ctx.state !== 'running') { try { audio.ctx.resume(); } catch (e) {} } // phones only allow this during a tap
     if (!st.mic || audio.ctx) return;
-    try { audio.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { st.mic = false; }
+    try { audio.ctx = new (window.AudioContext || window.webkitAudioContext)(); audio.ctx.resume(); } catch (e) { st.mic = false; }
   }
   function hookAudio(stream) {
     audio.an = null; $('#meterRow').hidden = true;
@@ -366,6 +454,7 @@
     var rms = Math.sqrt(s / audio.buf.length), thr = Math.max(0.025, audio.floor * 3), loud = rms > thr;
     if (!loud) audio.floor += 0.02 * (rms - audio.floor); // follow the background noise slowly
     audio.loudMs = loud ? audio.loudMs + dt : 0;
+    $('#meterTxt').textContent = audio.ctx.state !== 'running' ? 'Sound is paused. Tap the screen once.' : loud ? 'Sound heard' : 'Sound';
     var m = $('#meter'); m.style.width = Math.min(100, rms / thr * 50) + '%'; m.style.background = loud ? 'var(--sun)' : 'var(--primary)';
     return audio.loudMs >= 100 && now > audio.quietUntil;
   }
@@ -429,6 +518,7 @@
   }
   function cardKinds() { // the sound kind of each of the three answers on screen, or null for an empty corner or a control
     if (st.phase === 'guessing') return turn().sets[st.set].map(function (o) { return kindOf(keyWord(o[0])); });
+    if (st.phase === 'test') return TEST_WORDS.slice(0, 3).map(kindOf);
     if (st.phase === 'build') return [0, 1, 2].map(function (i) { var o = builder.options()[i]; return o && o.word ? kindOf(keyWord(o.word)) : null; });
     return [null, null, null];
   }
@@ -457,7 +547,7 @@
     if (!st.mic) return navigator.mediaDevices.getUserMedia({ video: v, audio: false });
     // Camera and microphone are requested together: asking twice can make iPhones and iPads pause the first stream.
     // Noise suppression is off because it can filter out the non-speech sounds this app listens for.
-    try { return await navigator.mediaDevices.getUserMedia({ video: v, audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: true } }); }
+    try { return await navigator.mediaDevices.getUserMedia({ video: v, audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false } }); }
     catch (e) {
       if (!e || ['NotAllowedError', 'NotFoundError', 'NotReadableError'].indexOf(e.name) < 0) throw e;
       var s = await navigator.mediaDevices.getUserMedia({ video: v, audio: false }); // microphone refused: carry on with gaze only
@@ -564,7 +654,9 @@
   function renderIntro() {
     $('#scn').innerHTML = SCENARIOS.map(function (x, i) {
       return '<button data-scn="' + i + '" aria-pressed="' + (i === st.scn) + '"><b>' + esc(x.name) + '</b><span>' + esc(x.blurb) + '</span></button>';
-    }).join('') + '<button data-scn="-1" aria-pressed="' + (st.scn < 0) + '"><b>Build my own sentence</b><span>Choose words one at a time to say anything.</span></button>';
+    }).join('') + '<button data-scn="-1" aria-pressed="' + (st.scn < 0) + '"><b>Build my own sentence</b><span>Choose words one at a time to say anything.</span></button>' +
+      '<button data-scn="-2" aria-pressed="' + (st.scn === -2) + '"><b>Test mode</b><span>Choose the answer the app names, several times in a row. Results are saved on this device.</span></button>';
+    renderResults();
     $('#recal').hidden = !(st.cam && gaze.cents);
     $('#startCam').textContent = st.cam && gaze.cents ? 'Start (camera is set up)' : 'Start with camera';
   }
@@ -627,6 +719,21 @@
     var list = window.TB_Names.get(); list.splice(+b.dataset.rm, 1); window.TB_Names.set(list); renderNames();
   });
 
+  $('#results').addEventListener('click', function (e) {
+    var id = e.target.id, rows = TestLog.get(), msg = $('#logMsg');
+    if (id === 'csvCopy') {
+      try { navigator.clipboard.writeText(toCsv(rows)).then(function () { msg.textContent = 'Copied. Paste it into a spreadsheet.'; }, function () { msg.textContent = 'Copying was blocked. Use Download CSV.'; }); }
+      catch (err) { msg.textContent = 'Copying was blocked. Use Download CSV.'; }
+    } else if (id === 'csvSave') {
+      var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([toCsv(rows)], { type: 'text/csv' })); a.download = 'talkbridge-test-results.csv';
+      document.body.appendChild(a); a.click(); a.remove(); msg.textContent = 'Saved as talkbridge-test-results.csv.';
+    } else if (id === 'logClear') {
+      if (e.target.dataset.sure) { TestLog.set([]); renderResults(); }
+      else { e.target.dataset.sure = '1'; e.target.textContent = 'Tap again to delete all results'; }
+    }
+  });
+  document.addEventListener('pointerdown', function () { if (audio.ctx && audio.ctx.state === 'suspended') { try { audio.ctx.resume(); } catch (e) {} } });
+
   $('#scn').addEventListener('click', function (e) { var b = e.target.closest('button[data-scn]'); if (b) { st.scn = +b.dataset.scn; renderIntro(); } });
   $('#dwell').addEventListener('input', function () { st.dwellMs = +this.value * 1000; $('#dwellOut').textContent = (+this.value).toFixed(1) + ' s'; });
   $('#startCam').addEventListener('click', function () { begin(true, false); });
@@ -636,7 +743,8 @@
   tg.forEach(function (el) { el.addEventListener('click', function () { select(+el.dataset.i, 'tap'); }); });
   $('#mid').addEventListener('click', function (e) {
     var b = e.target.closest('button[data-act]'); if (!b) return;
-    if (b.dataset.act === 'again') startScenario(); else if (b.dataset.act === 'build') startBuild(); else $('#menu').click();
+    if (b.dataset.act === 'again') startScenario(); else if (b.dataset.act === 'build') startBuild();
+    else { $('#menu').click(); if (b.dataset.act === 'results') $('#testCard').scrollIntoView(); }
   });
 
   renderIntro(); renderNames();

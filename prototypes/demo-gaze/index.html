@@ -70,6 +70,17 @@
     <p class="soft" style="font-size:14px">The app measures the child's resting face during setup, so a mouth that rests open or a constant smile does not count as a signal.</p>
   </div>
 
+  <div class="card" id="testCard">
+    <h2>Test mode</h2>
+    <p class="soft" style="font-size:14px">Pick "Test mode" in the scenario list, label what you are testing, then start. Run it once per condition and compare the rows below.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <input class="field" id="testCond" type="text" maxlength="40" autocomplete="off" placeholder="Label, such as: good light, tester A" aria-label="Label for this test run" style="flex:1 1 200px">
+      <select class="field" id="testN" aria-label="Number of attempts" style="flex:0 0 auto;width:auto"><option value="8">8 attempts</option><option value="12" selected>12 attempts</option><option value="20">20 attempts</option></select>
+    </div>
+    <p class="siglabel" id="testCount">No results yet</p>
+    <div id="results"></div>
+  </div>
+
   <button class="big" id="startCam">Start with camera</button>
   <button class="ghost" id="recal" hidden>Recalibrate, then start</button>
   <button class="ghost" id="startTap">Start without camera (tap to choose)</button>
@@ -101,7 +112,7 @@
       <div class="camrow" id="camrow" hidden>
         <video id="video" playsinline muted autoplay title="Tap to enlarge"></video>
         <div><p id="status" aria-live="polite">Starting camera</p><div id="cring" title="Fills while you look at the middle; when full, the app re-centres"></div><p id="caminfo" style="font-size:12px;color:var(--ink-soft);text-align:left"></p>
-          <div id="meterRow" hidden style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-soft)">Sound<span style="display:inline-block;width:80px;height:8px;border-radius:4px;background:var(--surface-2);overflow:hidden"><i id="meter" style="display:block;height:100%;width:0;background:var(--primary)"></i></span></div></div>
+          <div id="meterRow" hidden style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-soft)"><span id="meterTxt">Sound</span><span style="display:inline-block;width:80px;height:8px;border-radius:4px;background:var(--surface-2);overflow:hidden"><i id="meter" style="display:block;height:100%;width:0;background:var(--primary)"></i></span></div></div>
         <div style="display:flex;flex-direction:column;gap:6px"><button class="ghost" id="recentre" style="padding:6px 12px;font-size:13px">Re-centre</button>
         <button class="ghost" id="swap" hidden style="padding:6px 12px;font-size:13px">Switch camera</button></div>
       </div>
