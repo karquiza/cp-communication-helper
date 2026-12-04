@@ -9,7 +9,7 @@
 
     var SCENARIOS = window.TB_SCENARIOS; // defined in ../shared/scenarios.js
 
-  var st = { scn: 0, cur: null, set: 0, phase: 'idle', said: [], ctx: '', last: '', cam: false, mic: false, shake: true, sig: { smile: false, brows: false, mouth: false, nod: false, blink: false }, how: 'tap', fromBuild: false, note: '', noteUntil: 0, dwellMs: 1500, timer: null, run: 0 };
+  var st = { scn: 0, cur: null, set: 0, phase: 'idle', said: [], ctx: '', last: '', cam: false, mic: false, sndMatch: false, shake: true, sig: { smile: false, brows: false, mouth: false, nod: false, blink: false }, how: 'tap', fromBuild: false, note: '', noteUntil: 0, dwellMs: 1500, timer: null, run: 0 };
   var tg = Array.prototype.slice.call(document.querySelectorAll('.tgt'));
   var video = $('#video');
 
@@ -89,8 +89,13 @@
       var o3 = builder.options();
       labels = [0, 1, 2].map(function (i) { return o3[i] ? [o3[i].label, o3[i].act ? '' : 'word'] : null; }).concat([['More words', '']]);
     }
+    if (labels && st.sndMatch && snd.an) [0, 1, 2].forEach(function (i) { // show which kind of sound each answer starts with
+      if (!labels[i] || (st.phase === 'build' && builder.options()[i].act)) return;
+      var w = keyWord(labels[i][0]);
+      labels[i][1] = (st.phase === 'guessing' ? labels[i][1] + ' \u00b7 ' : '') + '\u201c' + w.slice(0, 2) + '\u2026\u201d ' + SOUND_NAME[kindOf(w)];
+    });
     tg.forEach(function (el, i) {
-      el.classList.remove('cal', 'on', 'look'); el.style.setProperty('--p', 0);
+      el.classList.remove('cal', 'on', 'look', 'hint'); el.style.setProperty('--p', 0);
       el.classList.toggle('none', i === 3 && st.phase === 'guessing');
       if (!labels || !labels[i]) { el.classList.add('off'); return; }
       el.classList.remove('off');
@@ -286,6 +291,11 @@
     // Two weak signals together: a short look plus a "yes" signal chooses straight away, without waiting out the hold.
     // The look is remembered for a moment, because nodding or smiling can pull the eyes off the answer.
     if (gaze.armed && gaze.cur > 0 && gaze.acc >= 250) { gaze.pick = gaze.cur; gaze.pickT = now; }
+    if (sound && st.sndMatch && snd.an && now > gaze.yesQuiet) {
+      var kind = soundKind(now, snd.ring, audio.floor);
+      $('#caminfo').textContent = 'Last sound: ' + (kind || 'unclear');
+      if (soundMatch(kind, now)) return;
+    }
     var yes = sound ? 'a sound' : expr ? expr : (st.sig.nod && nodded) ? 'a nod' : '';
     if (yes && gaze.pick > 0 && now - gaze.pickT < 1500 && now > gaze.yesQuiet) {
       var chosen = gaze.pick - 1; gaze.armed = false; gaze.cur = -1; gaze.acc = 0; gaze.pick = -1;
@@ -329,6 +339,7 @@
       if (audio.ctx.state === 'suspended') audio.ctx.resume();
       $('#meterRow').hidden = false;
     } catch (e) { audio.an = null; }
+    startSoundKinds();
   }
   // Returns true while a deliberate sound is happening (clearly louder than the room for at least 100 ms).
   function soundTick(dt, now) {
@@ -340,6 +351,86 @@
     audio.loudMs = loud ? audio.loudMs + dt : 0;
     var m = $('#meter'); m.style.width = Math.min(100, rms / thr * 50) + '%'; m.style.background = loud ? 'var(--sun)' : 'var(--primary)';
     return audio.loudMs >= 100 && now > audio.quietUntil;
+  }
+
+  /* ---------- What kind of sound was it? (experimental) ----------
+     Sorts a sound into three rough kinds from its first tenth of a second:
+       hiss  - mostly high-pitched noise, like S, SH, F, H, TH
+       pop   - a short noisy burst and then a voice, like P, B, T, D, K, G
+       hum   - a steady voice from the start: vowels, and W, M, N, L, R, Y
+     It cannot tell a W from a vowel, or one vowel from another. */
+  var snd = { an: null, td: null, fd: null, ring: [], timer: null };
+  var SOUND_NAME = { hiss: 'hiss', pop: 'pop', hum: 'hum' };
+  function startSoundKinds() {
+    clearInterval(snd.timer); snd.an = null; snd.ring = [];
+    if (!st.sndMatch || !audio.an || !audio.src) return;
+    try {
+      snd.an = audio.ctx.createAnalyser(); snd.an.fftSize = 512; snd.an.smoothingTimeConstant = 0;
+      snd.td = new Uint8Array(512); snd.fd = new Float32Array(256);
+      audio.src.connect(snd.an);
+      snd.timer = setInterval(sampleSound, 10); // every hundredth of a second, so a short burst is not missed
+    } catch (e) { snd.an = null; }
+  }
+  function sampleSound() {
+    if (!snd.an) return;
+    snd.an.getByteTimeDomainData(snd.td); snd.an.getFloatFrequencyData(snd.fd);
+    var s = 0, z = 0, prev = 0;
+    for (var i = 0; i < snd.td.length; i++) { var x = (snd.td[i] - 128) / 128; s += x * x; if (i && (x >= 0) !== (prev >= 0)) z++; prev = x; }
+    var hz = audio.ctx.sampleRate / 512, hi = 0, tot = 0;
+    for (var k = 2; k < snd.fd.length; k++) { var pw = Math.pow(10, snd.fd[k] / 10); if (isFinite(pw)) { tot += pw; if (k * hz > 3000) hi += pw; } }
+    snd.ring.push({ t: performance.now(), rms: Math.sqrt(s / snd.td.length), zcr: z / snd.td.length, hf: tot ? hi / tot : 0 });
+    if (snd.ring.length > 300) snd.ring.shift();
+  }
+  function soundKind(now, ring, floor) {
+    var thr = Math.max(0.025, floor * 3) * 0.6, onset = -1, quiet = 0;
+    for (var i = ring.length - 1; i >= 0 && now - ring[i].t < 800; i--) { // walk back to where this sound began
+      if (ring[i].rms > thr) { onset = i; quiet = 0; } else if (++quiet >= 8) break;
+    }
+    var fr = onset < 0 ? [] : ring.slice(onset, onset + 14);
+    if (fr.length < 6) return '';
+    var mean = function (a, key) { var t = 0; a.forEach(function (o) { t += o[key]; }); return a.length ? t / a.length : 0; };
+    var first = mean(fr.slice(0, 3), 'hf'), rest = mean(fr.slice(5), 'hf');
+    if (mean(fr, 'hf') > 0.3 && mean(fr, 'zcr') > 0.1) return 'hiss';
+    if (first > 0.2 && first > 2 * rest) return 'pop';
+    return 'hum';
+  }
+  // The word in an answer that carries its meaning ("I'm thirsty" -> "thirsty"), and the kind of sound it starts with.
+  var SKIP = " i i'm the a an some it was they were let's to my can we please of is so for with that this there's it's what why do you did have need ";
+  function keyWord(text) {
+    var words = text.toLowerCase().replace(/[^a-z' ]/g, ' ').split(/\s+/).filter(Boolean);
+    for (var i = 0; i < words.length; i++) if (SKIP.indexOf(' ' + words[i] + ' ') < 0) return words[i];
+    return words[0] || '';
+  }
+  function kindOf(word) {
+    var two = word.slice(0, 2), one = word.charAt(0);
+    if (two === 'sh' || two === 'th' || two === 'ph') return 'hiss';
+    if (two === 'ch') return 'pop';
+    if (two === 'wh' || two === 'kn' || two === 'wr') return 'hum';
+    if ('szfvhx'.indexOf(one) >= 0) return 'hiss';
+    if ('pbtdkgcqj'.indexOf(one) >= 0) return 'pop';
+    return 'hum';
+  }
+  function cardKinds() { // the sound kind of each of the three answers on screen, or null for an empty corner or a control
+    if (st.phase === 'guessing') return turn().sets[st.set].map(function (o) { return kindOf(keyWord(o[0])); });
+    if (st.phase === 'build') return [0, 1, 2].map(function (i) { var o = builder.options()[i]; return o && o.word ? kindOf(keyWord(o.word)) : null; });
+    return [null, null, null];
+  }
+  // Combine the sound with the look. Returns true if it dealt with the sound, false to fall back to "any sound confirms".
+  function soundMatch(kind, now) {
+    if (!kind) return false;
+    var cards = cardKinds(), looked = gaze.pick > 0 && now - gaze.pickT < 1500, p = gaze.pick - 1;
+    var same = [0, 1, 2].filter(function (i) { return cards[i] === kind; });
+    audio.loudMs = 0; audio.quietUntil = now + 700; // one decision per sound
+    if (looked && (p === 3 || cards[p] === kind)) { // the sound fits the answer being looked at: strong evidence, so choose it
+      gaze.armed = false; gaze.cur = -1; gaze.acc = 0; gaze.pick = -1;
+      select(p, 'gaze and a ' + SOUND_NAME[kind] + ' sound'); return true;
+    }
+    if (same.length === 1) { // the sound points at exactly one answer, but the look does not agree: suggest it, never choose it
+      var label = tg[same[0]].querySelector('.t').textContent;
+      st.note = 'Heard a ' + SOUND_NAME[kind] + ' sound, like the start of “' + label + '”. Look at it and hold to choose.'; st.noteUntil = now + 4000;
+      render(); tg[same[0]].classList.add('hint'); return true;
+    }
+    return false;
   }
 
   /* ---------- Choosing the camera ---------- */
@@ -458,7 +549,7 @@
   }
 
   async function begin(withCam, forceCal) {
-    st.mic = withCam && $('#mic').checked; initAudio();
+    st.mic = withCam && $('#mic').checked; st.sndMatch = st.mic && $('#sndMatch').checked; initAudio();
     st.shake = $('#shake').checked;
     st.sig = { smile: $('#sigSmile').checked, brows: $('#sigBrows').checked, mouth: $('#sigMouth').checked, nod: $('#sigNod').checked, blink: $('#sigBlink').checked };
     introMsg(''); speak(' ', true); // unlocks speech on phones, which need a tap first
@@ -467,6 +558,7 @@
       try {
         $('#mid').innerHTML = '<p class="prompt">Starting the camera…</p><p class="context">Allow camera access when asked. The first start downloads the face tracker and can take a moment.</p>';
         await startCamera();
+        startSoundKinds(); // picks up a change to the sound-matching setting
         if (st.mic && !audio.an) { // the microphone was switched on after the camera had started: reopen with both
           stopCam(video.srcObject); var s2 = await frontStream();
           video.srcObject = s2; await video.play(); camInfo(); hookAudio(s2);

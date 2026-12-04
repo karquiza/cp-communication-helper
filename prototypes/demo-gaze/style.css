@@ -49,6 +49,7 @@ p { margin: 0; }
 .tgt .pct { font-size: 13px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .tgt.look { border-color: var(--primary); transform: scale(1.02); }
 .tgt.off { visibility: hidden; }
+.tgt.hint { border-color: var(--sun); border-style: dashed; }
 .tgt.none { border-style: dashed; border-color: var(--bad); }
 .tgt.none .t { color: var(--bad); font-size: clamp(15px, 4vw, 20px); }
 .tgt.cal { visibility: visible; border-color: transparent; background: none; }
