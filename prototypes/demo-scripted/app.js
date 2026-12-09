@@ -63,6 +63,11 @@
     else { st.phase = 'nomore'; render(); }
   }
 
+  // The picture shown with an answer. Names a family has added get a simple person picture.
+  function pic(text) {
+    return window.TB_Picture(text) || (window.TB_Names.get().indexOf(text) >= 0 ? window.TB_PictureForName(text) : '');
+  }
+
   function render() {
     var s = SCENARIOS[st.scn], t = turn(), cam = $('#cam');
     // camera
@@ -94,18 +99,18 @@
       g = '<p class="label">' + (st.set > 0 ? 'More ideas. Did you mean…' : 'Did you mean…') + '</p>';
       t.sets[st.set].forEach(function (o, i) {
         g += '<button class="guess' + (i === 0 ? ' top' : '') + '" data-act="choose" data-i="' + i + '">' +
-             '<span class="rank">' + (i + 1) + '</span><span class="t">' + esc(o[0]) + '</span><span class="pct">' + o[1] + '%</span>' +
+             '<span class="pic" aria-hidden="true">' + pic(o[0]) + '</span><span class="t">' + esc(o[0]) + '</span><span class="pct">' + o[1] + '%</span>' +
              '<span class="bar"><i style="width:' + o[1] + '%"></i></span></button>';
       });
       g += '<button class="none" data-act="none">None of these</button>';
     } else if (st.phase === 'spoken') {
-      g = '<div class="spoken"><span class="small">Speaking aloud</span><span class="t">' + esc(st.last) + '</span><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div>';
+      g = '<div class="spoken"><span class="small">Speaking aloud</span><span class="t">' + (pic(st.last) ? pic(st.last) + ' ' : '') + esc(st.last) + '</span><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div>';
     } else if (st.phase === 'build') {
       var sentence = st.builder.text();
       g = '<p class="label">Maya\'s sentence</p>' +
           '<p class="notice" style="font-family:var(--font-display);font-size:20px;color:var(--ink)">' + (sentence ? esc(sentence) : 'Choose a first word') + '</p>';
       st.builder.options().forEach(function (o, i) {
-        if (o) g += '<button class="guess' + (o.act === 'say' ? ' top' : '') + '" data-act="bpick" data-i="' + i + '"><span class="rank">' + (i + 1) + '</span><span class="t">' + esc(o.label) + '</span><span class="pct"></span></button>';
+        if (o) g += '<button class="guess' + (o.act === 'say' ? ' top' : '') + '" data-act="bpick" data-i="' + i + '"><span class="pic" aria-hidden="true">' + pic(o.label) + '</span><span class="t">' + esc(o.label) + '</span><span class="pct"></span></button>';
       });
       g += '<button class="ghost" data-act="bmore">More words</button><button class="none" data-act="reset">Finish</button>';
     } else if (st.phase === 'nomore') {

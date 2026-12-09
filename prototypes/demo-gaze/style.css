@@ -49,13 +49,17 @@ th { color: var(--ink-soft); font-size: 12px; }
 .tgt { position: relative; overflow: hidden; border: 3px solid var(--line); background: var(--surface); border-radius: 22px; padding: 10px 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-align: center; transition: border-color .15s, transform .15s; }
 .tgt .fill { position: absolute; inset: 0; background: var(--primary-soft); transform: scaleX(var(--p, 0)); transform-origin: left; z-index: 0; }
 .tgt .t, .tgt .pct { position: relative; z-index: 1; }
-.tgt .t { font-family: var(--font-display); font-weight: 500; font-size: clamp(16px, 4.6vw, 24px); line-height: 1.2; }
+.tgt .pic { position: relative; z-index: 1; font-size: clamp(38px, 11vw, 76px); line-height: 1.05; }
+.tgt .pic:empty { display: none; }
+.tgt .t { font-family: var(--font-display); font-weight: 500; font-size: clamp(13px, 3.4vw, 18px); line-height: 1.2; }
+.tgt .pic:empty + .t { font-size: clamp(16px, 4.6vw, 24px); }
+.bigpic { display: block; font-size: 44px; line-height: 1.1; }
 .tgt .pct { font-size: 13px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .tgt.look { border-color: var(--primary); transform: scale(1.02); }
 .tgt.off { visibility: hidden; }
 .tgt.hint { border-color: var(--sun); border-style: dashed; }
 .tgt.none { border-style: dashed; border-color: var(--bad); }
-.tgt.none .t { color: var(--bad); font-size: clamp(15px, 4vw, 20px); }
+.tgt.none .t { color: var(--bad); }
 .tgt.cal { visibility: visible; border-color: transparent; background: none; }
 .tgt.cal.on::after, .cdot { content: ""; width: 44px; height: 44px; border-radius: 50%; background: var(--sun); box-shadow: 0 0 0 10px var(--sun-soft); animation: pulse 1s ease-in-out infinite; }
 @keyframes pulse { 50% { transform: scale(.75); } }

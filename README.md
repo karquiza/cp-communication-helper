@@ -13,6 +13,7 @@ prototypes/             Throwaway web demos. Quick to change, safe to break.
     tokens.css          Colours, fonts and shadows used by every page
     scenarios.js        The scripted conversations used by every demo
     builder.js          Word lists and logic for "Build my own sentence"
+    pictures.js         The picture shown with each answer and word (emoji for now)
   demo-scripted/        Clickable prototype with presenter notes (no camera)
   demo-gaze/            Choose an answer by looking at it (real camera)
 app/                    Not created yet. The real mobile app goes here.
@@ -60,9 +61,20 @@ The repository must be public for Pages on a free GitHub account.
 | --- | --- |
 | The conversations and suggestions | `prototypes/shared/scenarios.js` (the format is explained at the top of the file) |
 | The words offered in "Build my own sentence" | `prototypes/shared/builder.js` (names are added on the gaze demo's start screen) |
+| The picture for an answer or word | `prototypes/shared/pictures.js` |
 | Colours and fonts | `prototypes/shared/tokens.css` |
 | The phone screens, "My signals" and "Grown-ups" | `prototypes/demo-scripted/` |
 | Gaze setup, hold time and tracking | `prototypes/demo-gaze/app.js` |
+
+## Test mode (gaze demo)
+
+Choose "Test mode" in the gaze demo's scenario list. The app names an answer and records each attempt:
+what was asked, what was chosen, whether it was right, which signal chose it, and how long it took.
+
+- Results are saved in that device's browser only. No video or audio is saved.
+- The start screen shows one line per run, so conditions can be compared (for example 10/12 against 7/12).
+- "Download CSV" or "Copy as CSV" exports every attempt for a spreadsheet.
+- Clearing the browser's site data deletes the results, so export anything you want to keep.
 
 ## Status
 

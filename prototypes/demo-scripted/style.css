@@ -69,7 +69,8 @@ p { margin: 0; }
 .guess:hover { border-color: var(--primary); transform: translateY(-1px); }
 .guess:active { transform: scale(.98); }
 .guess .rank { width: 28px; height: 28px; border-radius: 50%; background: var(--surface-2); color: var(--ink-soft); display: grid; place-items: center; font-size: 13px; font-weight: 700; }
-.guess .t { font-family: var(--font-display); font-weight: 500; font-size: 19px; line-height: 1.25; }
+.guess .pic { font-size: 40px; line-height: 1; width: 48px; text-align: center; grid-row: 1 / span 2; }
+.guess .t { font-family: var(--font-display); font-weight: 500; font-size: 16px; line-height: 1.25; }
 .guess .pct { font-size: 13px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .guess .bar { grid-column: 2 / -1; height: 5px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
 .guess .bar i { display: block; height: 100%; background: var(--primary); border-radius: 3px; opacity: .55; }

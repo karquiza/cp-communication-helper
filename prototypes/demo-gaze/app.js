@@ -150,6 +150,11 @@
     $('#results').innerHTML = html;
   }
 
+  // The picture shown with an answer. Names a family has added get a simple person picture.
+  function pic(text) {
+    return window.TB_Picture(text) || (window.TB_Names.get().indexOf(text) >= 0 ? window.TB_PictureForName(text) : '');
+  }
+
   function render() {
     var t = turn(), labels = null; // four corner labels: [text, small text], or null for an empty corner
     if (st.phase === 'guessing') labels = t.sets[st.set].map(function (o) { return [o[0], o[1] + '% sure']; }).concat([['None of these', '']]);
@@ -169,6 +174,7 @@
       if (!labels || !labels[i]) { el.classList.add('off'); return; }
       el.classList.remove('off');
       el.querySelector('.t').textContent = labels[i][0];
+      el.querySelector('.pic').textContent = pic(labels[i][0]);
       el.querySelector('.pct').textContent = labels[i][1];
     });
     var m = '';
@@ -184,7 +190,7 @@
           '<p class="context">' + (st.cam && gaze.cents ? 'Look at the middle, then look at a word and ' + yesList() + '.' : 'Tap a word.') + '</p>';
     }
     else if (st.phase === 'test') {
-      m = '<p class="context">Test ' + (test.i + 1) + ' of ' + test.n + ' \u00b7 ' + esc(test.cond) + '</p><p class="prompt">Choose: <b>' + TEST_WORDS[test.order[test.i]] + '</b></p>' +
+      m = '<p class="context">Test ' + (test.i + 1) + ' of ' + test.n + ' \u00b7 ' + esc(test.cond) + '</p><p class="prompt">Choose: <span aria-hidden="true">' + pic(TEST_WORDS[test.order[test.i]]) + '</span> <b>' + TEST_WORDS[test.order[test.i]] + '</b></p>' +
           '<p class="context">' + (st.cam && gaze.cents ? 'Look at the middle, then look at your answer and ' + yesList() + '.' : 'Tap it.') + '</p>';
     }
     else if (st.phase === 'testfb') {
@@ -197,7 +203,7 @@
           (s.med !== null ? ' \u00b7 typical time ' + s.med + ' s' : '') + (s.falseNo ? ' \u00b7 false \u201cno\u201d signals ' + s.falseNo : '') + '</p>' +
           '<p class="context">Saved on this device.</p><div class="btnrow"><button class="big" data-act="again">Run again</button><button class="ghost" data-act="results">See all results</button></div>';
     }
-    else if (st.phase === 'spoken') m = '<p class="spoken"><small>Speaking aloud' + (st.cam ? ' \u00b7 chosen by ' + esc(st.how) : '') + '</small>' + esc(st.last) + '</p>';
+    else if (st.phase === 'spoken') m = '<p class="spoken"><small>Speaking aloud' + (st.cam ? ' \u00b7 chosen by ' + esc(st.how) : '') + '</small>' + (pic(st.last) ? '<span class="bigpic" aria-hidden="true">' + pic(st.last) + '</span>' : '') + esc(st.last) + '</p>';
     else if (st.phase === 'nomore') m = '<p class="context">No more scripted suggestions. You can build your own sentence instead.</p><div class="btnrow"><button class="big" data-act="build">Build my own sentence</button><button class="ghost" data-act="again">Try again</button></div>';
     else if (st.phase === 'done') m = '<p class="prompt">Scenario finished</p><div class="btnrow"><button class="big" data-act="again">Play again</button><button class="ghost" data-act="menu">Change scenario</button></div>';
     if (st.point === 'head') m = m.replace('Look at the middle, then look at', 'Face the middle, then point your nose at');
@@ -610,7 +616,7 @@
   async function calibrate() {
     var run = ++st.run;
     clearTimeout(st.timer); st.phase = 'calib'; gaze.cents = null; render();
-    tg.forEach(function (el) { el.classList.remove('off'); el.classList.add('cal'); el.querySelector('.t').textContent = ''; el.querySelector('.pct').textContent = ''; });
+    tg.forEach(function (el) { el.classList.remove('off'); el.classList.add('cal'); el.querySelector('.pic').textContent = ''; el.querySelector('.t').textContent = ''; el.querySelector('.pct').textContent = ''; });
     var cents = [], spread = [0, 0, 0, 0], spreadN = 0;
     face.sum = { smile: 0, brows: 0, mouth: 0 }; face.n = 0; // also measure the resting face during setup
     for (var k = 0; k < 5; k++) {
