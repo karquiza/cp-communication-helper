@@ -4,6 +4,8 @@ A class-project prototype of a communication helper for children with cerebral p
 The app suggests what a child means from their movements, gaze and sounds, and the child chooses.
 "TalkBridge" and "Maya" are placeholder names. All suggestions are scripted; no AI model is running.
 
+## GitHub Pages link: https://karquiza.github.io/cp-communication-helper/
+
 ## What is in here
 
 ```
